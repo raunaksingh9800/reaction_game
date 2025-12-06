@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stroop Reaction Game</title>
+    <style>
+        body {
+            margin: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #121212; /* Dark mode for contrast */
+            color: white;
+            user-select: none;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            text-align: center;
+        }
+
+        #game-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* The Trick: Big text */
+        #stimulus {
+            font-size: 8rem;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 5px;
+            margin: 0;
+            /* Text stroke to ensure visibility if colors are dark */
+            -webkit-text-stroke: 1px rgba(255,255,255,0.1); 
+        }
+
+        .stat-box {
+            font-family: 'Courier New', monospace;
+            font-size: 1.1rem;
+            color: #888;
+            margin-top: 20px;
+        }
+
+        .hidden { display: none !important; }
+        
+        /* Utility for result screen */
+        h1 { margin: 0; font-size: 2.5rem; }
+        .highlight { color: #fff; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div id="top-hud" class="hidden">
+            <span id="score-disp">Score: 0</span> | 
+            <span id="time-disp">Last: 0ms</span>
+        </div>
+    </div>
+
+    <div id="game-area">
+        <div id="start-screen">
+            <h1>STROOP TEST</h1>
+            <p style="color: #aaa; max-width: 400px; text-align: center; margin: 20px auto;">
+                The text is a lie.<br>
+                Type the first letter of the <strong>COLOR OF THE TEXT</strong>.
+            </p>
+            <p class="stat-box">[ PRESS SPACE TO START ]</p>
+        </div>
+
+        <div id="game-screen" class="hidden">
+            <h1 id="stimulus">READY</h1>
+        </div>
+
+        <div id="result-screen" class="hidden" style="text-align: center;">
+            <h1 style="color: #ef4444;">GAME OVER</h1>
+            <p id="fail-reason" style="margin: 10px 0; color: #ccc;"></p>
+            
+            <div style="background: #222; padding: 20px; border-radius: 8px; margin: 20px 0;">
+                <p>Score: <span id="final-score" class="highlight">0</span></p>
+                <p>Avg Reaction: <span id="avg-time" class="highlight">0</span>ms</p>
+            </div>
+            
+            <p class="stat-box">[ PRESS SPACE TO RETRY ]</p>
+        </div>
+    </div>
+
+    <script>
+        // --- Configuration ---
+        const COLORS = [
+            { name: 'RED', hex: '#ff2a2a' },
+            { name: 'GREEN', hex: '#26ff26' },
+            { name: 'BLUE', hex: '#268bff' },
+            { name: 'YELLOW', hex: '#fffb00' },
+            { name: 'ORANGE', hex: '#ff9d00' },
+            { name: 'PURPLE', hex: '#d000ff' }
+        ];
+
+        // --- State ---
+        let isPlaying = false;
+        let score = 0;
+        let reactionTimes = [];
+        let currentTargetChar = '';
+        let timerStart = 0;
+        let timeoutId = null;
+        
+        // Difficulty curve
+        const BASE_TIME = 2000;
+        const MIN_TIME = 600;
+
+        // --- DOM Elements ---
+        const startScreen = document.getElementById('start-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const topHud = document.getElementById('top-hud');
+        const stimulus = document.getElementById('stimulus');
+        const scoreDisp = document.getElementById('score-disp');
+        const timeDisp = document.getElementById('time-disp');
+
+        // --- Input Handling ---
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                if (!isPlaying) startGame();
+                return;
+            }
+            if (isPlaying) {
+                // Ignore modifier keys
+                if (e.key.length === 1) handleInput(e.key.toLowerCase());
+            }
+        });
+
+        function startGame() {
+            isPlaying = true;
+            score = 0;
+            reactionTimes = [];
+            
+            startScreen.classList.add('hidden');
+            resultScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+            topHud.classList.remove('hidden');
+            
+            updateHUD(0);
+            nextRound();
+        }
+
+        function nextRound() {
+            // 1. Logic: Pick Text and Color independently
+            const textObj = COLORS[Math.floor(Math.random() * COLORS.length)];
+            const colorObj = COLORS[Math.floor(Math.random() * COLORS.length)];
+
+            // 2. Set State
+            currentTargetChar = colorObj.name.charAt(0).toLowerCase();
+
+            // 3. Render
+            stimulus.innerText = textObj.name;
+            stimulus.style.color = colorObj.hex;
+
+            // 4. Timer Logic
+            const timeLimit = Math.max(MIN_TIME, BASE_TIME - (score * 50));
+            
+            clearTimeout(timeoutId);
+            timerStart = performance.now(); // High precision start time
+
+            timeoutId = setTimeout(() => {
+                gameOver(`Time out! Limit was ${timeLimit}ms`);
+            }, timeLimit);
+        }
+
+        function handleInput(key) {
+            const now = performance.now();
+            const reactionTime = Math.round(now - timerStart);
+
+            if (key === currentTargetChar) {
+                // Success
+                score++;
+                reactionTimes.push(reactionTime);
+                updateHUD(reactionTime);
+                clearTimeout(timeoutId); // Stop the death timer
+                nextRound();
+            } else {
+                // Failure
+                gameOver(`Pressed '${key.toUpperCase()}' instead of '${currentTargetChar.toUpperCase()}' (Text was ${stimulus.innerText})`);
+            }
+        }
+
+        function updateHUD(lastTime) {
+            scoreDisp.innerText = `Score: ${score}`;
+            timeDisp.innerText = `Last: ${lastTime}ms`;
+        }
+
+        function gameOver(reason) {
+            isPlaying = false;
+            clearTimeout(timeoutId);
+
+            // Calculate Stats
+            const avg = reactionTimes.length > 0 
+                ? Math.round(reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length) 
+                : 0;
+
+            // UI Updates
+            gameScreen.classList.add('hidden');
+            topHud.classList.add('hidden');
+            resultScreen.classList.remove('hidden');
+
+            document.getElementById('fail-reason').innerText = reason;
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('avg-time').innerText = avg;
+        }
+    </script>
+</body>
+</html>
